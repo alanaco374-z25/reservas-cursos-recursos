@@ -145,13 +145,15 @@ def get_base64_image(image_path):
 
 def enviar_correo_brevo(destinatario, docente, recurso, fecha, turno):
     """Envía el correo de confirmación utilizando la API HTTP de Brevo"""
-    if not destinatario or "@" not in destinatario or not BREVO_API_KEY:
-        return
+    if not destinatario or "@" not in destinatario:
+        return None
+    if not BREVO_API_KEY:
+        return "Falta configurar BREVO_API_KEY en Render."
     
     url = "https://brevo.com"
     headers = {
         "accept": "application/json",
-        "api-key": BREVO_API_KEY,
+        "api-key": BREVO_API_KEY.strip(),
         "content-type": "application/json"
     }
     
@@ -179,9 +181,12 @@ def enviar_correo_brevo(destinatario, docente, recurso, fecha, turno):
     }
     
     try:
-        requests.post(url, json=payload, headers=headers, timeout=10)
+        respuesta = requests.post(url, json=payload, headers=headers, timeout=10)
+        if respuesta.status_code not in (200, 201, 202):
+            return f"Brevo rechazó el envío ({respuesta.status_code}): {respuesta.text}"
+        return None
     except Exception as e:
-        print(f"Error al conectar con la API de Brevo: {e}")
+        return f"Falló la conexión con Brevo: {e}"
 
 def verificar_conflicto_recurso(recurso_solicitado, recurso_existente):
     """Comprueba si dos recursos entran en conflicto (incluyendo Biblioteca + Notebooks)"""
@@ -284,9 +289,11 @@ else:
 
 st.markdown(header_html, unsafe_allow_html=True)
 
-# --- CARTEL DE CONFIRMACIÓN PERSISTENTE TRAS RECARGAR ---
+# --- CARTELES PERSISTENTES TRAS RECARGAR ---
 if "reserva_exitosa" in st.session_state:
     datos_ok = st.session_state.pop("reserva_exitosa")
+    aviso_correo = datos_ok.get("aviso_correo")
+    
     st.success(
         f"✅ **¡Reserva guardada con éxito!**\n\n"
         f"- **Recurso:** {datos_ok['recurso']}\n"
@@ -294,7 +301,15 @@ if "reserva_exitosa" in st.session_state:
         f"- **Horario:** {datos_ok['turno']}\n"
         f"- **Docente:** {datos_ok['profesor']}"
     )
+    if aviso_correo:
+        st.warning(f"⚠️ La reserva se guardó, pero hubo un problema con el correo: {aviso_correo}")
+    elif datos_ok.get("email"):
+        st.info(f"📧 Se envió la confirmación por correo a **{datos_ok['email']}**.")
     st.balloons()
+
+if "reserva_eliminada" in st.session_state:
+    st.session_state.pop("reserva_eliminada")
+    st.success("🗑️ **La reserva fue eliminada correctamente de la agenda.**")
 
 # --- NAVEGACIÓN POR PESTAÑAS ---  
 tab_nueva, tab_planilla, tab_cancelar = st.tabs(["📝 Nueva Reserva", "📋 Planilla y Disponibilidad", "❌ Cancelar Reserva"])  
@@ -354,10 +369,17 @@ with tab_nueva:
                         exito = guardar_reserva_db(nueva_reserva)
                         
                         if exito:
+                            aviso_correo = None
                             if email_docente.strip():
-                                enviar_correo_brevo(email_docente.strip(), nombre_profesor, recurso_seleccionado, fecha_str, turno_seleccionado)
+                                aviso_correo = enviar_correo_brevo(
+                                    email_docente.strip(), 
+                                    nombre_profesor.strip().title(), 
+                                    recurso_seleccionado, 
+                                    fecha_str, 
+                                    turno_seleccionado
+                                )
 
-                            # Guardamos en session_state para que se vea después del rerun
+                            nueva_reserva["aviso_correo"] = aviso_correo
                             st.session_state["reserva_exitosa"] = nueva_reserva
                             st.rerun()  
 
@@ -441,8 +463,7 @@ with tab_cancelar:
                     exito = eliminar_reserva_db(reserva_a_eliminar_id)
                     
                     if exito:
-                        st.toast("Se eliminó con éxito el turno.", icon="🗑️")  
-                        st.success("✅ La reserva ha sido removida de la base de datos correctamente.")  
+                        st.session_state["reserva_eliminada"] = True
                         st.rerun()  
                 elif not clave_input:  
                     st.toast("⚠️ Por favor, introduzca la clave de seguridad.", icon="🔑")  
