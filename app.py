@@ -188,6 +188,7 @@ def enviar_correo_brevo(destinatario, docente, recurso, fecha, turno):
     except Exception as e:
         return f"Falló la conexión con Brevo: {e}"
 
+
 def verificar_conflicto_recurso(recurso_solicitado, recurso_existente):
     """Comprueba si dos recursos entran en conflicto (incluyendo Biblioteca + Notebooks)"""
     if recurso_solicitado == recurso_existente:
