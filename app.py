@@ -152,7 +152,7 @@ def enviar_correo_brevo(destinatario, docente, recurso, fecha, turno):
     if not destinatario or "@" not in destinatario or not BREVO_API_KEY:
         return
     
-    url = "https://brevo.com"
+    url = "https://api.brevo.com/v3/smtp/email"
     headers = {
         "accept": "application/json",
         "api-key": BREVO_API_KEY,
