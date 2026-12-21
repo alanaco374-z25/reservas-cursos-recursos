@@ -16,9 +16,16 @@ BREVO_API_KEY = os.getenv("BREVO_API_KEY")
 CLAVE_CANCELACION = os.getenv("CLAVE_CANCELACION")
 
 AULAS_RECURSOS = [  
-    "Equipo de Sonido Grande", "Equipo de Sonido Chico",  
-    "Laboratorio", "Salón de Usos Múltiples (SUM)",   
-    "Proyector Móvil A", "Proyector Móvil B", "Biblioteca", "Tablets"  
+    "Equipo de Sonido Grande", 
+    "Equipo de Sonido Chico",  
+    "Laboratorio", 
+    "Salón de Usos Múltiples (SUM)",   
+    "Proyector Móvil A", 
+    "Proyector Móvil B", 
+    "Biblioteca", 
+    "Notebooks",
+    "Biblioteca + Notebooks",
+    "Tablets"  
 ]  
 
 TURNOS = [  
@@ -141,7 +148,7 @@ def enviar_correo_brevo(destinatario, docente, recurso, fecha, turno):
     if not destinatario or "@" not in destinatario or not BREVO_API_KEY:
         return
     
-    url = "https://api.brevo.com/v3/smtp/email"
+    url = "https://brevo.com"
     headers = {
         "accept": "application/json",
         "api-key": BREVO_API_KEY,
@@ -176,13 +183,25 @@ def enviar_correo_brevo(destinatario, docente, recurso, fecha, turno):
     except Exception as e:
         print(f"Error al conectar con la API de Brevo: {e}")
 
+def verificar_conflicto_recurso(recurso_solicitado, recurso_existente):
+    """Comprueba si dos recursos entran en conflicto (incluyendo Biblioteca + Notebooks)"""
+    if recurso_solicitado == recurso_existente:
+        return True
+    
+    grupo_biblio = {"Biblioteca", "Notebooks", "Biblioteca + Notebooks"}
+    if recurso_solicitado in grupo_biblio and recurso_existente in grupo_biblio:
+        if "Biblioteca + Notebooks" in (recurso_solicitado, recurso_existente):
+            return True
+            
+    return False
+
 # Configuración de página  
 st.set_page_config(page_title="Gestión de Espacios - IIC", page_icon="🏫", layout="centered")  
 
-# Estilos CSS avanzados para fondo claro, tipografía nítida y pestañas oscuras legibles
+# Estilos CSS avanzados
 st.markdown("""
 <style>
-    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
+    @import url('https://googleapis.com');
     
     .stApp {
         background-color: #f8fafc !important;
@@ -265,6 +284,18 @@ else:
 
 st.markdown(header_html, unsafe_allow_html=True)
 
+# --- CARTEL DE CONFIRMACIÓN PERSISTENTE TRAS RECARGAR ---
+if "reserva_exitosa" in st.session_state:
+    datos_ok = st.session_state.pop("reserva_exitosa")
+    st.success(
+        f"✅ **¡Reserva guardada con éxito!**\n\n"
+        f"- **Recurso:** {datos_ok['recurso']}\n"
+        f"- **Fecha:** {datos_ok['fecha']}\n"
+        f"- **Horario:** {datos_ok['turno']}\n"
+        f"- **Docente:** {datos_ok['profesor']}"
+    )
+    st.balloons()
+
 # --- NAVEGACIÓN POR PESTAÑAS ---  
 tab_nueva, tab_planilla, tab_cancelar = st.tabs(["📝 Nueva Reserva", "📋 Planilla y Disponibilidad", "❌ Cancelar Reserva"])  
 
@@ -297,14 +328,19 @@ with tab_nueva:
                     st.toast("⚠️ Complete su nombre para continuar.", icon="👤")  
                 else:  
                     conflicto = False  
+                    profesor_ocupante = ""
+                    recurso_ocupado = ""
+                    
                     for r in reservas_actuales:  
-                        if (r.get("fecha") == fecha_str and r.get("recurso") == recurso_seleccionado and r.get("turno") == turno_seleccionado):  
-                            conflicto = True  
-                            profesor_ocupante = r.get("profesor")  
-                            break  
+                        if r.get("fecha") == fecha_str and r.get("turno") == turno_seleccionado:
+                            if verificar_conflicto_recurso(recurso_seleccionado, r.get("recurso")):
+                                conflicto = True  
+                                profesor_ocupante = r.get("profesor")
+                                recurso_ocupado = r.get("recurso")
+                                break  
                     
                     if conflicto:  
-                        st.error(f"❌ **Conflicto de reserva:** El espacio ya fue asignado al/la Prof. {profesor_ocupante} para este día y horario.")  
+                        st.error(f"❌ **Conflicto de reserva:** Ya existe una reserva de **{recurso_ocupado}** asignada al/la Prof. {profesor_ocupante} para este día y horario.")  
                     else:  
                         nueva_reserva = {  
                             "profesor": nombre_profesor.strip().title(),  
@@ -321,8 +357,8 @@ with tab_nueva:
                             if email_docente.strip():
                                 enviar_correo_brevo(email_docente.strip(), nombre_profesor, recurso_seleccionado, fecha_str, turno_seleccionado)
 
-                            st.success(f"✅ Guardado en la base de datos. **{recurso_seleccionado}** asignado con éxito y notificación enviada.")  
-                            st.balloons()  
+                            # Guardamos en session_state para que se vea después del rerun
+                            st.session_state["reserva_exitosa"] = nueva_reserva
                             st.rerun()  
 
 # ==========================================  
