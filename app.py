@@ -16,15 +16,10 @@ BREVO_API_KEY = os.getenv("BREVO_API_KEY")
 CLAVE_CANCELACION = os.getenv("CLAVE_CANCELACION")
 
 AULAS_RECURSOS = [  
-    "Equipo de Sonido Grande", 
-    "Equipo de Sonido Chico",  
-    "Laboratorio", 
-    "Salón de Usos Múltiples (SUM)",   
-    "Proyector Móvil A", 
-    "Proyector Móvil B", 
-    "Biblioteca", 
-    "Notebooks",
-    "Biblioteca + Notebooks",
+    "Equipo de Sonido Grande", "Equipo de Sonido Chico",  
+    "Laboratorio", "Salón de Usos Múltiples (SUM)",   
+    "Proyector Móvil A", "Proyector Móvil B", 
+    "Biblioteca", "Notebooks", "Biblioteca + Notebooks",
     "Tablets"  
 ]  
 
@@ -169,20 +164,6 @@ def enviar_correo_brevo(destinatario, docente, recurso, fecha, turno):
         </ul>
         <p style="font-size: 0.85rem; color: #64748b; margin-top: 20px;">Este es un mensaje automático del sistema de reservas escolares.</p>
     </div>
-    html_content = f"""
-    <div style="font-family: Arial, sans-serif; color: #1e293b; padding: 20px; border: 1px solid #e2e8f0; border-radius: 8px;">
-        <h2 style="color: #0b1c3c; margin-top: 0;">Instituto Inmaculada Concepción</h2>
-        <h3 style="color: #d97706;">Confirmación de Reserva de Recurso</h3>
-        <p>Estimado/a <strong>{docente}</strong>,</p>
-        <p>Su solicitud ha sido registrada con éxito en el sistema digital institucional.</p>
-        <ul style="line-height: 1.6;">
-            <li><strong>Recurso / Espacio:</strong> {recurso}</li>
-            <li><strong>Fecha:</strong> {fecha}</li>
-            <li><strong>Bloque Horario:</strong> {turno}</li>
-            <li><strong>Estado:</strong> SOLICITADO</li>
-        </ul>
-        <p style="font-size: 0.85rem; color: #64748b; margin-top: 20px;">Este es un mensaje automático del sistema de reservas escolares.</p>
-    </div>
     """
     
     payload = {
@@ -193,17 +174,9 @@ def enviar_correo_brevo(destinatario, docente, recurso, fecha, turno):
     }
     
     try:
-        respuesta = requests.post(
-            "https://brevo.com",
-            json=payload,
-            headers=headers,
-            timeout=10
-        )
-        if respuesta.status_code not in (200, 201, 202):
-            return f"Brevo rechazó el envío ({respuesta.status_code}): {respuesta.text}"
-        return None
+        requests.post(url, json=payload, headers=headers, timeout=10)
     except Exception as e:
-        return f"Error de conexión con Brevo: {e}"
+        print(f"Error al conectar con la API de Brevo: {e}")
 
 def verificar_conflicto_recurso(recurso_solicitado, recurso_existente):
     """Comprueba si dos recursos entran en conflicto (incluyendo Biblioteca + Notebooks)"""
@@ -220,10 +193,10 @@ def verificar_conflicto_recurso(recurso_solicitado, recurso_existente):
 # Configuración de página  
 st.set_page_config(page_title="Gestión de Espacios - IIC", page_icon="🏫", layout="centered")  
 
-# Estilos CSS avanzados
+# Estilos CSS avanzados para fondo claro, tipografía nítida y pestañas oscuras legibles
 st.markdown("""
 <style>
-    @import url('https://googleapis.com');
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
     
     .stApp {
         background-color: #f8fafc !important;
@@ -306,11 +279,9 @@ else:
 
 st.markdown(header_html, unsafe_allow_html=True)
 
-# --- CARTELES PERSISTENTES TRAS RECARGAR ---
+# --- CARTEL DE CONFIRMACIÓN PERSISTENTE TRAS RECARGAR ---
 if "reserva_exitosa" in st.session_state:
     datos_ok = st.session_state.pop("reserva_exitosa")
-    aviso_correo = datos_ok.get("aviso_correo")
-    
     st.success(
         f"✅ **¡Reserva guardada con éxito!**\n\n"
         f"- **Recurso:** {datos_ok['recurso']}\n"
@@ -318,15 +289,7 @@ if "reserva_exitosa" in st.session_state:
         f"- **Horario:** {datos_ok['turno']}\n"
         f"- **Docente:** {datos_ok['profesor']}"
     )
-    if aviso_correo:
-        st.warning(f"⚠️ La reserva se guardó, pero hubo un problema con el correo: {aviso_correo}")
-    elif datos_ok.get("email"):
-        st.info(f"📧 Se envió la confirmación por correo a **{datos_ok['email']}**.")
     st.balloons()
-
-if "reserva_eliminada" in st.session_state:
-    st.session_state.pop("reserva_eliminada")
-    st.success("🗑️ **La reserva fue eliminada correctamente de la agenda.**")
 
 # --- NAVEGACIÓN POR PESTAÑAS ---  
 tab_nueva, tab_planilla, tab_cancelar = st.tabs(["📝 Nueva Reserva", "📋 Planilla y Disponibilidad", "❌ Cancelar Reserva"])  
@@ -362,12 +325,11 @@ with tab_nueva:
                     conflicto = False  
                     profesor_ocupante = ""
                     recurso_ocupado = ""
-                    
                     for r in reservas_actuales:  
                         if r.get("fecha") == fecha_str and r.get("turno") == turno_seleccionado:
                             if verificar_conflicto_recurso(recurso_seleccionado, r.get("recurso")):
                                 conflicto = True  
-                                profesor_ocupante = r.get("profesor")
+                                profesor_ocupante = r.get("profesor")  
                                 recurso_ocupado = r.get("recurso")
                                 break  
                     
@@ -386,17 +348,9 @@ with tab_nueva:
                         exito = guardar_reserva_db(nueva_reserva)
                         
                         if exito:
-                            aviso_correo = None
                             if email_docente.strip():
-                                aviso_correo = enviar_correo_brevo(
-                                    email_docente.strip(), 
-                                    nombre_profesor.strip().title(), 
-                                    recurso_seleccionado, 
-                                    fecha_str, 
-                                    turno_seleccionado
-                                )
+                                enviar_correo_brevo(email_docente.strip(), nombre_profesor, recurso_seleccionado, fecha_str, turno_seleccionado)
 
-                            nueva_reserva["aviso_correo"] = aviso_correo
                             st.session_state["reserva_exitosa"] = nueva_reserva
                             st.rerun()  
 
@@ -480,7 +434,8 @@ with tab_cancelar:
                     exito = eliminar_reserva_db(reserva_a_eliminar_id)
                     
                     if exito:
-                        st.session_state["reserva_eliminada"] = True
+                        st.toast("Se eliminó con éxito el turno.", icon="🗑️")  
+                        st.success("✅ La reserva ha sido removida de la base de datos correctamente.")  
                         st.rerun()  
                 elif not clave_input:  
                     st.toast("⚠️ Por favor, introduzca la clave de seguridad.", icon="🔑")  
