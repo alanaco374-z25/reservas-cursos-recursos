@@ -1,6 +1,7 @@
 import streamlit as st  
 import os  
-from datetime import datetime  
+from datetime import datetime
+from zoneinfo import ZoneInfo
 import pandas as pd  
 import base64
 import requests
@@ -14,6 +15,7 @@ load_dotenv()
 DATABASE_URL = os.getenv("DATABASE_URL")
 BREVO_API_KEY = os.getenv("BREVO_API_KEY")
 CLAVE_CANCELACION = os.getenv("CLAVE_CANCELACION")
+ZONA_HORARIA = ZoneInfo("America/Argentina/Buenos_Aires")
 
 AULAS_RECURSOS = [  
     "Equipo de Sonido Grande", "Equipo de Sonido Chico",  
@@ -37,6 +39,10 @@ TURNOS = [
     "05:20 PM - 06:00 PM (Módulos 7 y 8 - Tarde)",  
     "06:00 PM - 06:40 PM (Módulo 9 Final - Tarde)"  
 ]  
+
+def obtener_hoy_ar():
+    """Devuelve la fecha actual en Argentina (YYYY-MM-DD)"""
+    return datetime.now(ZONA_HORARIA).date()
 
 def obtener_conexion():
     """Crea una conexión directa a PostgreSQL usando DATABASE_URL"""
@@ -76,13 +82,16 @@ def inicializar_tabla():
 inicializar_tabla()
 
 def cargar_reservas():  
-    """Carga todas las reservas desde PostgreSQL"""
+    """Elimina reservas de fechas pasadas y carga las vigentes de hoy en adelante"""
     conn = obtener_conexion()
     if not conn:
         return []
+    hoy_str = obtener_hoy_ar().strftime("%Y-%m-%d")
     try:
         with conn.cursor(cursor_factory=RealDictCursor) as cursor:
-            cursor.execute("SELECT * FROM reservas ORDER BY fecha ASC;")
+            cursor.execute("DELETE FROM reservas WHERE fecha < %s;", (hoy_str,))
+            conn.commit()
+            cursor.execute("SELECT * FROM reservas WHERE fecha >= %s ORDER BY fecha ASC;", (hoy_str,))
             return cursor.fetchall()
     except Exception as e:
         st.error(f"Error al leer la base de datos: {e}")
@@ -143,7 +152,7 @@ def enviar_correo_brevo(destinatario, docente, recurso, fecha, turno):
     if not destinatario or "@" not in destinatario or not BREVO_API_KEY:
         return
     
-    url = "https://api.brevo.com/v3/smtp/email"
+    url = "https://brevo.com"
     headers = {
         "accept": "application/json",
         "api-key": BREVO_API_KEY,
@@ -196,7 +205,7 @@ st.set_page_config(page_title="Gestión de Espacios - IIC", page_icon="🏫", la
 # Estilos CSS avanzados para fondo claro, tipografía nítida y pestañas oscuras legibles
 st.markdown("""
 <style>
-    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
+    @import url('https://googleapis.com');
     
     .stApp {
         background-color: #f8fafc !important;
@@ -252,6 +261,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
+hoy_ar = obtener_hoy_ar()
 reservas_actuales = cargar_reservas()  
 
 # --- ENCABEZADO INSTITUCIONAL CON LOGO NÍTIDO ---
@@ -306,7 +316,7 @@ with tab_nueva:
         
         col1, col2 = st.columns(2)  
         with col1:  
-            fecha_seleccionada = st.date_input("Fecha:", min_value=datetime.today())  
+            fecha_seleccionada = st.date_input("Fecha:", value=hoy_ar, min_value=hoy_ar, format="DD/MM/YYYY")  
             fecha_str = fecha_seleccionada.strftime("%Y-%m-%d")  
         with col2:  
             recurso_seleccionado = st.selectbox("Aula o Recurso requerido:", AULAS_RECURSOS)  
@@ -342,7 +352,7 @@ with tab_nueva:
                             "fecha": fecha_str,  
                             "recurso": recurso_seleccionado,  
                             "turno": turno_seleccionado,  
-                            "registro": datetime.now().strftime("%d/%m/%Y %H:%M")  
+                            "registro": datetime.now(ZONA_HORARIA).strftime("%d/%m/%Y %H:%M")  
                         }  
                         
                         exito = guardar_reserva_db(nueva_reserva)
@@ -358,10 +368,10 @@ with tab_nueva:
 # PESTAÑA 2: PLANILLA Y DISPONIBILIDAD  
 # ==========================================  
 with tab_planilla:  
-    st.markdown("<h4 style='color: #0b1c3c; font-weight: 600; margin-bottom: 15px;'>Planilla de Ocupación General</h4>", unsafe_allow_html=True)  
+    st.markdown("<h4 style='color: #0b1c3c; font-weight: 600; margin-bottom: 15px;'>Planilla de Ocupación Vigente (Hoy en adelante)</h4>", unsafe_allow_html=True)  
     
     if not reservas_actuales:  
-        st.info("No se registran turnos ocupados en el sistema actual.")  
+        st.info("No se registran turnos ocupados de hoy en adelante.")  
     else:  
         df = pd.DataFrame(reservas_actuales)  
         columnas_renombrar = {  
@@ -381,24 +391,36 @@ with tab_planilla:
         columnas_ordenadas = [c for c in ["Fecha", "Espacio / Recurso", "Bloque Horario", "Docente a Cargo", "Correo Notificación", "Alta en Sistema"] if c in df_visualizacion.columns]  
         df_visualizacion = df_visualizacion[columnas_ordenadas]  
         
-        with st.expander("🔍 Herramientas de filtrado y búsqueda"):  
-            busqueda = st.text_input("Filtrar por apellido del docente o aula específica:")  
+        with st.expander("🔍 Herramientas de filtrado y búsqueda", expanded=True):  
+            col_f1, col_f2 = st.columns(2)
+            with col_f1:
+                fecha_filtro = st.date_input("Filtrar por fecha específica:", value=None, min_value=hoy_ar, format="DD/MM/YYYY")
+            with col_f2:
+                busqueda = st.text_input("Filtrar por apellido o aula:")  
+            
+            if fecha_filtro:
+                fecha_filtro_str = fecha_filtro.strftime("%Y-%m-%d")
+                df_visualizacion = df_visualizacion[df_visualizacion["Fecha"] == fecha_filtro_str]
+
             if busqueda:  
                 df_visualizacion = df_visualizacion[  
                     df_visualizacion.astype(str).apply(lambda x: x.str.contains(busqueda, case=False)).any(axis=1)  
                 ]  
         
-        st.dataframe(  
-            df_visualizacion,  
-            use_container_width=True,  
-            hide_index=True  
-        )  
+        if df_visualizacion.empty:
+            st.warning("No se encontraron reservas para los filtros seleccionados.")
+        else:
+            st.dataframe(  
+                df_visualizacion,  
+                use_container_width=True,  
+                hide_index=True  
+            )  
         
         csv = df_visualizacion.to_csv(index=False).encode('utf-8')  
         st.download_button(  
-            label="📥 Descargar Reporte Completo (CSV)",  
+            label="📥 Descargar Reporte Vigente (CSV)",  
             data=csv,  
-            file_name=f"reservas_inmaculada_{datetime.today().strftime('%Y%m%d')}.csv",  
+            file_name=f"reservas_inmaculada_{hoy_ar.strftime('%Y%m%d')}.csv",  
             mime="text/csv",  
             use_container_width=True  
         )  
@@ -410,7 +432,7 @@ with tab_cancelar:
     st.markdown("<h4 style='color: #0b1c3c; font-weight: 600; margin-bottom: 15px;'>Anulación de Turnos Asignados</h4>", unsafe_allow_html=True)  
     
     if not reservas_actuales:  
-        st.info("No hay reservas registradas en el sistema para poder cancelar.")  
+        st.info("No hay reservas vigentes registradas en el sistema para poder cancelar.")  
     else:  
         st.write("Seleccioná la reserva que deseas eliminar del sistema:")  
         
