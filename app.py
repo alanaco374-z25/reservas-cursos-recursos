@@ -145,17 +145,30 @@ def get_base64_image(image_path):
 
 def enviar_correo_brevo(destinatario, docente, recurso, fecha, turno):
     """Envía el correo de confirmación utilizando la API HTTP de Brevo"""
-    if not destinatario or "@" not in destinatario:
-        return None
-    if not BREVO_API_KEY:
-        return "Falta configurar BREVO_API_KEY en Render."
+    if not destinatario or "@" not in destinatario or not BREVO_API_KEY:
+        return
     
+    url = "https://api.brevo.com/v3/smtp/email"
     headers = {
         "accept": "application/json",
-        "api-key": BREVO_API_KEY.strip(),
+        "api-key": BREVO_API_KEY,
         "content-type": "application/json"
     }
     
+    html_content = f"""
+    <div style="font-family: Arial, sans-serif; color: #1e293b; padding: 20px; border: 1px solid #e2e8f0; border-radius: 8px;">
+        <h2 style="color: #0b1c3c; margin-top: 0;">Instituto Inmaculada Concepción</h2>
+        <h3 style="color: #d97706;">Confirmación de Reserva de Recurso</h3>
+        <p>Estimado/a <strong>{docente}</strong>,</p>
+        <p>Su solicitud ha sido registrada con éxito en el sistema digital institucional.</p>
+        <ul style="line-height: 1.6;">
+            <li><strong>Recurso / Espacio:</strong> {recurso}</li>
+            <li><strong>Fecha:</strong> {fecha}</li>
+            <li><strong>Bloque Horario:</strong> {turno}</li>
+            <li><strong>Estado:</strong> SOLICITADO</li>
+        </ul>
+        <p style="font-size: 0.85rem; color: #64748b; margin-top: 20px;">Este es un mensaje automático del sistema de reservas escolares.</p>
+    </div>
     html_content = f"""
     <div style="font-family: Arial, sans-serif; color: #1e293b; padding: 20px; border: 1px solid #e2e8f0; border-radius: 8px;">
         <h2 style="color: #0b1c3c; margin-top: 0;">Instituto Inmaculada Concepción</h2>
