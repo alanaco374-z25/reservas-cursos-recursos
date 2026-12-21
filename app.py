@@ -149,8 +149,7 @@ def enviar_correo_brevo(destinatario, docente, recurso, fecha, turno):
         return None
     if not BREVO_API_KEY:
         return "Falta configurar BREVO_API_KEY en Render."
-
-    url = "https://api.brevo.com/v3/smtp/email"
+    
     headers = {
         "accept": "application/json",
         "api-key": BREVO_API_KEY.strip(),
@@ -181,13 +180,17 @@ def enviar_correo_brevo(destinatario, docente, recurso, fecha, turno):
     }
     
     try:
-        respuesta = requests.post(url, json=payload, headers=headers, timeout=10)
+        respuesta = requests.post(
+            "https://brevo.com",
+            json=payload,
+            headers=headers,
+            timeout=10
+        )
         if respuesta.status_code not in (200, 201, 202):
             return f"Brevo rechazó el envío ({respuesta.status_code}): {respuesta.text}"
         return None
     except Exception as e:
-        return f"Falló la conexión con Brevo: {e}"
-
+        return f"Error de conexión con Brevo: {e}"
 
 def verificar_conflicto_recurso(recurso_solicitado, recurso_existente):
     """Comprueba si dos recursos entran en conflicto (incluyendo Biblioteca + Notebooks)"""
