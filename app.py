@@ -150,7 +150,7 @@ def enviar_correo_brevo(destinatario, docente, recurso, fecha, turno):
     if not BREVO_API_KEY:
         return "Falta configurar BREVO_API_KEY en Render."
     
-    url = "https://brevo.com"
+        url = "https://brevo.com"
     headers = {
         "accept": "application/json",
         "api-key": BREVO_API_KEY.strip(),
